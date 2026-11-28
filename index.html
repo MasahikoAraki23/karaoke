@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>おうちカラオケ</title>
+<style>
+  :root { --bg:#fff8ef; --card:#ffffff; --main:#ff6b6b; --main2:#ffa94d; --text:#333; --sub:#777; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Hiragino Maru Gothic ProN","Meiryo",sans-serif; background:var(--bg); color:var(--text); }
+  header { background:linear-gradient(90deg,var(--main),var(--main2)); color:#fff; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { margin:0; font-size:1.6rem; }
+  #gear { background:none; border:none; color:#fff; font-size:1.4rem; cursor:pointer; opacity:.7; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  .search { display:flex; gap:8px; margin-bottom:16px; }
+  .search input { flex:1; font-size:1.4rem; padding:12px 16px; border:3px solid var(--main2); border-radius:999px; outline:none; }
+  .search button { font-size:1.3rem; padding:0 24px; border:none; border-radius:999px; background:var(--main); color:#fff; cursor:pointer; }
+  #player { display:none; margin-bottom:16px; }
+  #player .frame { position:relative; padding-top:56.25%; background:#000; border-radius:12px; overflow:hidden; }
+  #player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  #nowTitle { font-size:1.1rem; margin:8px 0; }
+  #msg { color:var(--sub); font-size:1.1rem; margin:8px 0 16px; }
+  #results { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
+  .item { background:var(--card); border-radius:12px; overflow:hidden; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.1); transition:transform .1s; }
+  .item:hover { transform:scale(1.03); }
+  .item img { width:100%; display:block; aspect-ratio:16/9; object-fit:cover; }
+  .item p { margin:8px; font-size:.95rem; line-height:1.3; }
+  .item small { display:block; margin:0 8px 8px; color:var(--sub); }
+  #settings { display:none; background:#fff; border:2px dashed #ccc; border-radius:12px; padding:12px 16px; margin-bottom:16px; }
+  #settings label { display:block; margin:8px 0 4px; font-weight:bold; }
+  #settings input, #settings textarea { width:100%; padding:8px; font-size:1rem; }
+  #settings button { margin-top:10px; padding:8px 16px; }
+  #romaji { font-family:monospace; font-size:1.3rem; color:var(--main); min-height:1.6em; margin:-8px 0 8px 16px; letter-spacing:.05em; }
+  #warn { color:#d6336c; font-size:1.1rem; min-height:1.4em; margin:0 0 8px 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎤 おうちカラオケ</h1>
+  <button id="gear" title="保護者設定">⚙</button>
+</header>
+<main>
+  <div id="settings">
+    <b>保護者設定</b>
+    <label>YouTube Data API キー</label>
+    <input id="apiKey" type="password" placeholder="AIza...">
+    <label>許可するチャンネルID（任意・1行に1つ。空なら全チャンネルから検索）</label>
+    <textarea id="channels" rows="3" placeholder="UCxxxxxxxxxxxxxxxxxxxxxx"></textarea>
+    <button id="save">保存</button>
+    <button id="clearCache">検索の保存データを消す</button>
+  </div>
+
+  <form class="search" id="form">
+    <input id="q" placeholder="きょくの なまえを ひらがなで いれてね" autocomplete="off">
+    <button type="submit">さがす</button>
+  </form>
+  <div id="romaji"></div>
+  <div id="warn"></div>
+
+  <div id="player">
+    <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe></div>
+    <div id="nowTitle"></div>
+  </div>
+
+  <div id="msg">きょくの なまえを ひらがなで いれて「さがす」を おしてね。</div>
+  <div id="results"></div>
+</main>
+
+<script>
+const OK_WORDS = ["カラオケ", "karaoke", "off vocal", "offvocal", "オフボーカル", "ガイドメロディ"];
+const CACHE_DAYS = 7;
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+
+// 設定
+$("apiKey").value = store.get("apiKey", "");
+$("channels").value = store.get("channels", []).join("\n");
+$("gear").onclick = () => {
+  const s = $("settings");
+  s.style.display = s.style.display === "block" ? "none" : "block";
+};
+$("save").onclick = () => {
+  store.set("apiKey", $("apiKey").value.trim());
+  store.set("channels", $("channels").value.split(/\s+/).filter(Boolean));
+  alert("保存しました");
+  $("settings").style.display = "none";
+};
+$("clearCache").onclick = () => { store.set("cache", {}); alert("消しました"); };
+
+// ---- ひらがな入力 ----
+const HIRA_ONLY = /^[ぁ-ゖー\s　]+$/;   // ひらがな・ー・スペースだけ
+
+const R = {
+  あ:"a",い:"i",う:"u",え:"e",お:"o",か:"ka",き:"ki",く:"ku",け:"ke",こ:"ko",
+  さ:"sa",し:"si",す:"su",せ:"se",そ:"so",た:"ta",ち:"ti",つ:"tu",て:"te",と:"to",
+  な:"na",に:"ni",ぬ:"nu",ね:"ne",の:"no",は:"ha",ひ:"hi",ふ:"hu",へ:"he",ほ:"ho",
+  ま:"ma",み:"mi",む:"mu",め:"me",も:"mo",や:"ya",ゆ:"yu",よ:"yo",
+  ら:"ra",り:"ri",る:"ru",れ:"re",ろ:"ro",わ:"wa",を:"wo",ん:"nn",
+  が:"ga",ぎ:"gi",ぐ:"gu",げ:"ge",ご:"go",ざ:"za",じ:"zi",ず:"zu",ぜ:"ze",ぞ:"zo",
+  だ:"da",ぢ:"di",づ:"du",で:"de",ど:"do",ば:"ba",び:"bi",ぶ:"bu",べ:"be",ぼ:"bo",
+  ぱ:"pa",ぴ:"pi",ぷ:"pu",ぺ:"pe",ぽ:"po",ゔ:"vu",
+  ぁ:"la",ぃ:"li",ぅ:"lu",ぇ:"le",ぉ:"lo",ゃ:"lya",ゅ:"lyu",ょ:"lyo",ゎ:"lwa",ー:"-"
+};
+const YOON = { ゃ:"ya", ゅ:"yu", ょ:"yo" };
+
+function toRomaji(s) {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i], n = s[i + 1];
+    if (c === "っ") {                       // 小さい「っ」は次の子音を重ねる
+      const next = n && (YOON[s[i + 2]] && R[n] ? R[n][0] : (R[n] || "")[0]);
+      out += next && /[bcdfghjklmpqrstvwxyz]/.test(next) ? next : "ltu";
+      continue;
+    }
+    if (n && YOON[n] && R[c] && R[c].endsWith("i") && R[c].length >= 2) {
+      out += R[c].slice(0, -1) + YOON[n];  // きゃ→kya など
+      i++; continue;
+    }
+    out += R[c] !== undefined ? R[c] : (/\s|　/.test(c) ? " " : c);
+  }
+  return out;
+}
+
+$("q").addEventListener("input", () => {
+  const v = $("q").value;
+  const hira = v.replace(/[^ぁ-ゖー\s　]/g, "");
+  $("romaji").textContent = hira ? "ローマじ: " + toRomaji(hira) : "";
+});
+
+// ひらがな → かんじ（Google日本語入力の変換を使う。うまくいかないときはひらがなのまま）
+function toKanji(hira) {
+  return new Promise(resolve => {
+    const cb = "kanji_cb_" + Date.now();
+    const s = document.createElement("script");
+    const timer = setTimeout(() => { cleanup(); resolve(null); }, 3000);
+    function cleanup() { clearTimeout(timer); delete window[cb]; s.remove(); }
+    window[cb] = data => {
+      cleanup();
+      try { resolve(data.map(seg => seg[1][0]).join("")); } catch { resolve(null); }
+    };
+    s.onerror = () => { cleanup(); resolve(null); };
+    s.src = "https://www.google.com/transliterate?langpair=ja-Hira%7Cja&jsonp=" + cb +
+            "&text=" + encodeURIComponent(hira.replace(/[\s　]+/g, ","));
+    document.body.appendChild(s);
+  });
+}
+
+function decode(s) { const t = document.createElement("textarea"); t.innerHTML = s; return t.value; }
+function isKaraoke(title) {
+  const t = title.toLowerCase();
+  return OK_WORDS.some(w => t.includes(w.toLowerCase()));
+}
+
+async function searchYouTube(word) {
+  const key = store.get("apiKey", "");
+  if (!key) throw new Error("保護者設定（右上の⚙）でAPIキーを入れてください。");
+
+  const cache = store.get("cache", {});
+  const hit = cache[word];
+  if (hit && Date.now() - hit.time < CACHE_DAYS * 86400000) return hit.items;
+
+  const channels = store.get("channels", []);
+  const targets = channels.length ? channels : [null];
+  let items = [];
+  for (const ch of targets) {
+    const p = new URLSearchParams({
+      part: "snippet", type: "video", maxResults: "25",
+      q: word + " カラオケ", safeSearch: "strict",
+      videoEmbeddable: "true", regionCode: "JP", relevanceLanguage: "ja", key
+    });
+    if (ch) p.set("channelId", ch);
+    const res = await fetch("https://www.googleapis.com/youtube/v3/search?" + p);
+    const data = await res.json();
+    if (data.error) throw new Error("検索できませんでした：" + data.error.message);
+    items = items.concat(data.items.map(v => ({
+      id: v.id.videoId,
+      title: decode(v.snippet.title),
+      channel: decode(v.snippet.channelTitle),
+      thumb: v.snippet.thumbnails.medium.url
+    })));
+  }
+  items = items.filter(v => isKaraoke(v.title));
+  cache[word] = { time: Date.now(), items };
+  store.set("cache", cache);
+  return items;
+}
+
+function play(v) {
+  $("player").style.display = "block";
+  $("frame").src = "https://www.youtube.com/embed/" + v.id + "?autoplay=1&rel=0&modestbranding=1";
+  $("nowTitle").textContent = "▶ " + v.title;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const word = $("q").value.trim();
+  if (!word) return;
+  if (!HIRA_ONLY.test(word)) {
+    $("warn").textContent = "ひらがなだけで いれてね（かんじ・カタカナ・えいごは つかえないよ）";
+    return;
+  }
+  $("warn").textContent = "";
+  $("msg").textContent = "さがしています…";
+  $("results").innerHTML = "";
+  try {
+    let items = await searchYouTube(word);
+    if (items.length < 5) {                 // ひらがなで少ないときは、かんじにしてもう一度
+      const kanji = await toKanji(word);
+      if (kanji && kanji !== word) {
+        const more = await searchYouTube(kanji);
+        const seen = new Set(items.map(v => v.id));
+        items = items.concat(more.filter(v => !seen.has(v.id)));
+      }
+    }
+    if (!items.length) { $("msg").textContent = "カラオケが見つからなかったよ。ちがう言い方でさがしてみてね。"; return; }
+    $("msg").textContent = items.length + "曲みつかったよ！";
+    for (const v of items) {
+      const d = document.createElement("div");
+      d.className = "item";
+      d.innerHTML = `<img src="${v.thumb}" alt=""><p></p><small></small>`;
+      d.querySelector("p").textContent = v.title;
+      d.querySelector("small").textContent = v.channel;
+      d.onclick = () => play(v);
+      $("results").appendChild(d);
+    }
+  } catch (err) {
+    $("msg").textContent = err.message;
+  }
+};
+</script>
+</body>
+</html>
