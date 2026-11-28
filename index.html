@@ -19,6 +19,7 @@
   #player .frame { position:relative; padding-top:56.25%; background:#000; border-radius:12px; overflow:hidden; }
   #player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
   #nowTitle { font-size:1.1rem; margin:8px 0; }
+  #msg .count { color:#e03131; font-weight:bold; font-size:1.25em; }
   #msg { color:var(--sub); font-size:1.1rem; margin:8px 0 16px; }
   #results { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; }
   .item { background:var(--card); border-radius:12px; overflow:hidden; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.1); transition:transform .1s; }
@@ -30,8 +31,6 @@
   #settings label { display:block; margin:8px 0 4px; font-weight:bold; }
   #settings input, #settings textarea { width:100%; padding:8px; font-size:1rem; }
   #settings button { margin-top:10px; padding:8px 16px; }
-  #romaji { font-family:monospace; font-size:1.3rem; color:var(--main); min-height:1.6em; margin:-8px 0 8px 16px; letter-spacing:.05em; }
-  #warn { color:#d6336c; font-size:1.1rem; min-height:1.4em; margin:0 0 8px 16px; }
 </style>
 </head>
 <body>
@@ -54,7 +53,6 @@
     <input id="q" placeholder="うたいたい きょくの なまえを いれてね" autocomplete="off">
     <button type="submit">さがす</button>
   </form>
-  <div id="romaji"></div>
 
   <div id="player">
     <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe></div>
@@ -92,43 +90,6 @@ $("clearCache").onclick = () => { store.set("cache", {}); alert("消しました
 
 // ---- ひらがな入力 ----
 const HIRA_ONLY = /^[ぁ-ゖー\s　]+$/;   // ひらがな・ー・スペースだけ
-
-const R = {
-  あ:"a",い:"i",う:"u",え:"e",お:"o",か:"ka",き:"ki",く:"ku",け:"ke",こ:"ko",
-  さ:"sa",し:"si",す:"su",せ:"se",そ:"so",た:"ta",ち:"ti",つ:"tu",て:"te",と:"to",
-  な:"na",に:"ni",ぬ:"nu",ね:"ne",の:"no",は:"ha",ひ:"hi",ふ:"hu",へ:"he",ほ:"ho",
-  ま:"ma",み:"mi",む:"mu",め:"me",も:"mo",や:"ya",ゆ:"yu",よ:"yo",
-  ら:"ra",り:"ri",る:"ru",れ:"re",ろ:"ro",わ:"wa",を:"wo",ん:"nn",
-  が:"ga",ぎ:"gi",ぐ:"gu",げ:"ge",ご:"go",ざ:"za",じ:"zi",ず:"zu",ぜ:"ze",ぞ:"zo",
-  だ:"da",ぢ:"di",づ:"du",で:"de",ど:"do",ば:"ba",び:"bi",ぶ:"bu",べ:"be",ぼ:"bo",
-  ぱ:"pa",ぴ:"pi",ぷ:"pu",ぺ:"pe",ぽ:"po",ゔ:"vu",
-  ぁ:"la",ぃ:"li",ぅ:"lu",ぇ:"le",ぉ:"lo",ゃ:"lya",ゅ:"lyu",ょ:"lyo",ゎ:"lwa",ー:"-"
-};
-const YOON = { ゃ:"ya", ゅ:"yu", ょ:"yo" };
-
-function toRomaji(s) {
-  let out = "";
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i], n = s[i + 1];
-    if (c === "っ") {                       // 小さい「っ」は次の子音を重ねる
-      const next = n && (YOON[s[i + 2]] && R[n] ? R[n][0] : (R[n] || "")[0]);
-      out += next && /[bcdfghjklmpqrstvwxyz]/.test(next) ? next : "ltu";
-      continue;
-    }
-    if (n && YOON[n] && R[c] && R[c].endsWith("i") && R[c].length >= 2) {
-      out += R[c].slice(0, -1) + YOON[n];  // きゃ→kya など
-      i++; continue;
-    }
-    out += R[c] !== undefined ? R[c] : (/\s|　/.test(c) ? " " : c);
-  }
-  return out;
-}
-
-$("q").addEventListener("input", () => {
-  const v = $("q").value;
-  const hira = v.replace(/[^ぁ-ゖー\s　]/g, "");
-  $("romaji").textContent = hira ? "ローマじ: " + toRomaji(hira) : "";
-});
 
 // ひらがな → かんじ（Google日本語入力の変換を使う。うまくいかないときはひらがなのまま）
 function toKanji(hira) {
@@ -212,7 +173,7 @@ $("form").onsubmit = async e => {
       }
     }
     if (!items.length) { $("msg").textContent = "カラオケが見つからなかったよ。ちがう言い方でさがしてみてね。"; return; }
-    $("msg").textContent = items.length + "曲みつかったよ！";
+    $("msg").innerHTML = '<b class="count">' + items.length + '曲</b>みつかったよ！';
     for (const v of items) {
       const d = document.createElement("div");
       d.className = "item";
