@@ -51,18 +51,17 @@
   </div>
 
   <form class="search" id="form">
-    <input id="q" placeholder="きょくの なまえを ひらがなで いれてね" autocomplete="off">
+    <input id="q" placeholder="うたいたい きょくの なまえを いれてね" autocomplete="off">
     <button type="submit">さがす</button>
   </form>
   <div id="romaji"></div>
-  <div id="warn"></div>
 
   <div id="player">
     <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe></div>
     <div id="nowTitle"></div>
   </div>
 
-  <div id="msg">きょくの なまえを ひらがなで いれて「さがす」を おしてね。</div>
+  <div id="msg">うたいたい きょくの なまえを いれて「さがす」を おしてね。</div>
   <div id="results"></div>
 </main>
 
@@ -191,7 +190,7 @@ async function searchYouTube(word) {
 
 function play(v) {
   $("player").style.display = "block";
-  $("frame").src = "https://www.youtube.com/embed/" + v.id + "?autoplay=1&rel=0&modestbranding=1";
+  $("frame").src = "https://www.youtube.com/embed/" + v.id + "?autoplay=1&rel=0&modestbranding=1&cc_load_policy=0";
   $("nowTitle").textContent = "▶ " + v.title;
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -200,16 +199,11 @@ $("form").onsubmit = async e => {
   e.preventDefault();
   const word = $("q").value.trim();
   if (!word) return;
-  if (!HIRA_ONLY.test(word)) {
-    $("warn").textContent = "ひらがなだけで いれてね（かんじ・カタカナ・えいごは つかえないよ）";
-    return;
-  }
-  $("warn").textContent = "";
   $("msg").textContent = "さがしています…";
   $("results").innerHTML = "";
   try {
     let items = await searchYouTube(word);
-    if (items.length < 5) {                 // ひらがなで少ないときは、かんじにしてもう一度
+    if (items.length < 5 && HIRA_ONLY.test(word)) {   // ひらがなだけで少ないときは、かんじにしてもう一度
       const kanji = await toKanji(word);
       if (kanji && kanji !== word) {
         const more = await searchYouTube(kanji);
